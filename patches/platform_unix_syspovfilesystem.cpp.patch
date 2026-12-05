@@ -1,0 +1,35 @@
+--- a/platform/unix/syspovfilesystem.cpp
++++ b/platform/unix/syspovfilesystem.cpp
+@@ -86,10 +86,14 @@
+ 
+ using Offset = decltype(POVUNIX_LSEEK64(0,0,0));
+ 
++#if defined(__amigaos__) || defined(__amigaos) || defined(AMIGA)
++static_assert(std::numeric_limits<Offset>::digits >= 31, "32-bit file offsets required");
++#else
+ static_assert(
+     std::numeric_limits<Offset>::digits > 32,
+     "Large files (> 2 GiB) not supported, limiting image size to approx. 100 Megapixels. Proceed at your own risk."
+     );
++#endif
+ 
+ struct LargeFile::Data final
+ {
+@@ -126,13 +130,16 @@
+ {
+     if (mpData->handle == -1)
+         return false;
+-    return read(mpData->handle, data, int(maxSize));
++    if (maxSize > size_t(std::numeric_limits<int>::max())) return 0;
++    const auto n = read(mpData->handle, data, int(maxSize));
++    return n < 0 ? 0 : size_t(n);
+ }
+ 
+ bool LargeFile::Write(const void* data, std::size_t size)
+ {
+     if (mpData->handle == -1)
+         return false;
++    if (size > size_t(std::numeric_limits<int>::max())) return false;
+     return (write(mpData->handle, data, int(size)) == size);
+ }
+ 

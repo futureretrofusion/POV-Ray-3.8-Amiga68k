@@ -1,0 +1,14 @@
+--- a/source/base/animation/animation.cpp
++++ b/source/base/animation/animation.cpp
+@@ -297,7 +297,11 @@
+             image = Bmp::Read(file, options);
+             break;
+         case JPEGCodec:
++#ifndef LIBJPEG_MISSING
+             image = Jpeg::Read(file, options);
++#else
++            throw POV_EXCEPTION(kCannotHandleDataErr, "JPEG animation codec unavailable in this build");
++#endif
+             break;
+         case MPEG1Codec:
+         case MPEG2Codec:

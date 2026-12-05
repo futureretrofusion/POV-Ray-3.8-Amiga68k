@@ -1,0 +1,214 @@
+--- a/vfe/unix/unixconsole.cpp
++++ b/vfe/unix/unixconsole.cpp
+@@ -68,6 +68,16 @@
+ namespace pov_frontend
+ {
+     std::shared_ptr<Display> gDisplay;
++    static std::mutex frfDisplayMutex;
++    static std::shared_ptr<Display> frfPublishedDisplay;
++    void FRFPublishDisplay(std::shared_ptr<Display> d){
++        std::lock_guard<std::mutex> lock(frfDisplayMutex);
++        frfPublishedDisplay=std::move(d);
++    }
++    static void FRFAcquireDisplay(){
++        std::lock_guard<std::mutex> lock(frfDisplayMutex);
++        if(frfPublishedDisplay) gDisplay=frfPublishedDisplay;
++    }
+ }
+ // end of namespace pov_frontend
+ 
+@@ -319,13 +329,58 @@
+     PrintStatus (session);
+ }
+ 
++// Per-job control files are isolated by the GUI task and render serial.
++static std::string frfControl;
++static std::string frfLastState;
++static bool frfPauseWanted=false, frfPausePending=false;
++extern "C" int frf_rtg_command(void);
++static void FRFState(const char *state){
++    if(frfControl.empty() || frfLastState==state)return;
++    FILE *f=fopen((frfControl+".state").c_str(),"w");
++    if(!f)return;
++    fprintf(f,"%s\n",state);
++    if(fclose(f)==0)frfLastState=state;
++}
++static bool FRFTake(const char *suffix){
++    if(frfControl.empty())return false;
++    std::string name=frfControl+suffix;
++    FILE *f=fopen(name.c_str(),"r");
++    if(!f)return false;
++    fclose(f);
++    return std::remove(name.c_str())==0;
++}
++static int FRFCommand(){
++    int k=frf_rtg_command();
++    if(FRFTake(".cancel")||k==3)return 3;
++    if(FRFTake(".resume")||k==2)return 2;
++    if(FRFTake(".pause")||k==1)return 1;
++    return 0;
++}
++static void FRFControl(vfeSession *session){
++    int cmd=FRFCommand();
++    if(cmd==3){gCancelRender=true;FRFState("CANCELLING");return;}
++    if(cmd==1){frfPauseWanted=true;frfPausePending=true;}
++    if(cmd==2){frfPauseWanted=false;frfPausePending=true;}
++    if(frfPausePending){
++        bool paused=session->Paused();
++        if(paused==frfPauseWanted)frfPausePending=false;
++        else if(frfPauseWanted){
++            if(session->IsPausable() && session->Pause())frfPausePending=false;
++        }else if(session->Resume())frfPausePending=false;
++    }
++    FRFState(frfPausePending?(frfPauseWanted?"PAUSING":"RESUMING"):(session->Paused()?"PAUSED":"RENDERING"));
++}
+ static void PauseWhenDone(vfeSession *session)
+ {
+     GetRenderWindow()->UpdateScreen(true);
+     GetRenderWindow()->PauseWhenDoneNotifyStart();
++    FRFState("PREVIEW");
+     while (GetRenderWindow()->PauseWhenDoneResumeIsRequested() == false)
+     {
+         ProcessSignal();
++        int command=FRFCommand();
++        if(command==3){gCancelRender=true;break;}
++        if(command==2)break;
+         if (gCancelRender)
+             break;
+         else
+@@ -403,31 +458,7 @@
+         opts.GetThreadCount()
+     );
+ 
+-    // wait for user input from stdin (including abort signals)
+-    while (true)
+-    {
+-        ProcessSignal();
+-        if (gCancelRender)
+-        {
+-            fprintf(stderr, "Render cancelled by user\n");
+-            return RETURN_USER_ABORT;
+-        }
+-
+-        fd_set readset;
+-        struct timeval tv = {0,0};  // no timeout
+-        FD_ZERO(&readset);
+-        FD_SET(STDIN_FILENO, &readset);
+-        if (select(STDIN_FILENO+1, &readset, nullptr, nullptr, &tv) < 0)
+-            break;
+-        if (FD_ISSET(STDIN_FILENO, &readset))  // user input is available
+-        {
+-            char s[3];
+-            read(STDIN_FILENO, s, 1);         // read till <ENTER> is hit
+-            tcflush(STDIN_FILENO, TCIFLUSH);  // discard unread data
+-            break;
+-        }
+-        Delay(20);
+-    }
++    if (std::getchar() == EOF) return RETURN_USER_ABORT;
+ 
+     // the scene and INI file are read from memory (see pov::Register_Benchmark_Files())
+     ini = "<builtin>/benchmark.ini";
+@@ -440,6 +471,7 @@
+ static void TerminateSignalHandler(std::thread* sigthread)
+ {
+     gTerminateSignalHandler = true;
++    if (!sigthread) return;
+ #ifdef HAVE_SIGTIMEDWAIT
+     // `std::thread`s must be `join`ed or `detach`ed before destruction,
+     // otherwise their destructor causes ungraceful termination of the entire
+@@ -491,10 +523,8 @@
+     sigaddset(&sigset, SIGCHLD);
+ #endif
+ 
+-    pthread_sigmask(SIG_BLOCK, &sigset, nullptr);
+-
+-    // create the signal handling thread
+-    sigthread = new std::thread(SignalHandler);
++    // Amiga experimental CLI: no POSIX signal-wait thread.
++    sigthread = nullptr;
+ 
+     session = new vfeUnixSession();
+     if (session->Initialize(nullptr, nullptr) != vfeNoError)
+@@ -529,13 +559,25 @@
+     for (int i = 1; (i < argc) && !writeIncludesGiven; i++)
+         writeIncludesGiven = (strcmp(argv[i], "--write-includes") == 0) || (strncmp(argv[i], "--write-includes=", 17) == 0);
+ 
++    // FRF preview backend selector; strip before upstream parser sees it.
++    for(int i=1;i<argc;){
++        if(strcmp(argv[i],"--frf-preview=screen")==0 || strcmp(argv[i],"--frf-preview=window")==0 || strcmp(argv[i],"--frf-preview=off")==0){
++            pov_frontend::frfPreviewMode = strstr(argv[i],"screen") ? 2 : strstr(argv[i],"off") ? 0 : 1;
++            for(int j=i;j<argc;++j)argv[j]=argv[j+1];
++            --argc;
++        }else if(strncmp(argv[i],"--frf-control=",14)==0){
++            frfControl=argv[i]+14;
++            for(int j=i;j<argc;++j)argv[j]=argv[j+1];
++            --argc;
++        }else ++i;
++    }
+     // process command-line options
+     session->GetUnixOptions()->ProcessOptions(&argc, &argv);
+     if (session->GetUnixOptions()->isOptionSet("general", "help"))
+     {
+         session->Shutdown() ;
+         PrintStatus (session) ;
+-        // TODO: general usage display (not yet in core code)
++        std::fputs("FRF POV-Ray 3.8 Amiga 68k - experimental v0.05\nUsage: POVRay.68k [file.ini] +Iscene.pov [options]\n\nINPUT AND OUTPUT\n  +Ifile.pov    Input scene\n  +Ofile.png    Output filename\n  +Ldirectory   Add include search path (repeat as needed)\n  +Wnumber      Width in pixels\n  +Hnumber      Height in pixels\n  +FN / +FN16   PNG, optionally 16 bits per channel\n  +FT / +FC     Targa / compressed Targa\n  +FP / +FB     PPM / BMP\n  +FH           Radiance HDR\n  -F            Disable output file\n  +UA / -UA     Enable / disable alpha output\n\nQUALITY AND PERFORMANCE\n  +Q0..9        Quality level (9 for full normal quality)\n  +A0.1 / -A    Enable / disable antialiasing; threshold\n  +AM1 / +AM2   Antialiasing sampling method\n  +Rnumber      Antialiasing recursion depth\n  +J / -J       Enable / disable jitter\n  +WT1          One render thread (recommended on classic 68k)\n  +BSnumber     Render block size\n  +MInumber     Maximum image buffer memory (MiB)\n  +C            Continue interrupted render\n  +V / -V       Enable / disable verbose messages\n  -D            Disable preview (RTG preview available)\n\nPARTIAL RENDER AND ANIMATION\n  +SC / +EC     Start / end column\n  +SR / +ER     Start / end row\n  +Kvalue       Animation clock value\n  +KFI1 +KFF10  Initial / final frame\n  +KI0 +KF1     Initial / final clock\n  +KC           Cyclic animation\n  +STPnumber    Frame step\n  +GIfile.ini   Save current render options\n\nGENERAL\n  --help        Show this guide\n  --version     Display engine version\n  --benchmark   Run built-in standard benchmark\n  --write-includes=directory  Extract built-in include files\n\nExample:\n  POVRay.68k +Itest.pov +Otest.png +W320 +H240 +FN -D +WT1\n\nLIMITATIONS\n  JPEG, TIFF, OpenEXR, shell-outs disabled.\n  Use +WT1 initially. Options are parser-supported, not all runtime-tested.\n\nOriginal renderer switch table (additional advanced options):\n  +AC     AntialiasConfidence\n  +AG     AntialiasGamma\n  +AM     SamplingMethod\n  +A      AntialiasThreshold, Antialias\n  +BM     BoundingMethod\n  +BS     RenderBlockSize\n  +B      Bounding\n  +CC     BackupTrace\n  +C      ContinueTrace\n  +D      Display\n  +EC     Right\n  +EF0    SubsetEndFrame\n  +EF     SubsetEndFrame\n  +EP     PreviewEndSize\n  +ER     Bottom\n  +F      OutputFileType, OutputToFile\n  +GA     AllFile, AllConsole\n  +GD     DebugFile, DebugConsole\n  +GF     FatalFile, FatalConsole\n  +GI     CreateIni\n  +GP     AppendConsoleFiles\n  +GR     RenderFile, RenderConsole\n  +GS     StatisticsFile, StatisticsConsole\n  +GW     WarningFile, WarningConsole\n  +HI     IncludeHeader\n  +HR     HighReproducibility\n  +H      Height\n  +I      InputFile\n  +J      JitterAmount, Jitter\n  +KC     CyclicAnimation\n  +KI     InitialClock\n  +KFF    FinalFrame\n  +KFI    InitialFrame\n  +KF     FinalClock\n  +KLA    ClocklessAnimation\n  +K      Clock\n  +L      LibraryPath\n  +MB     BoundingThreshold, Bounding\n  +MI     MaxImageBufferMem\n  +MV     Version\n  +O      OutputFile\n  +P      PauseWhenDone\n  +Q      Quality\n  +RFI    RadiosityFromFile\n  +RFO    RadiosityToFile\n  +RF     RadiosityFileName\n  +RS     RenderBlockStep\n  +RP     RenderPattern\n  +RTR    RealTimeRaytracing\n  +RVP    RadiosityVainPretrace\n  +R      AntialiasDepth\n  +SC     Left\n  +SF0    SubsetStartFrame\n  +SF     SubsetStartFrame\n  +SM     SharedMemory\n  +SP     PreviewStartSize\n  +SR     Top\n  +SS     StochasticSeed\n  +STP    FrameStep\n  +SU     SplitUnions\n  +TH     DitherMethod, Dither\n  +UA     OutputAlpha\n  +UD     DrawVistas\n  +UF     FieldRender\n  +UL     LightBuffer\n  +UO     OddField\n  +UR     RemoveBounds\n  +UV     VistaBuffer\n  +V      Verbose\n  +WL     WarningLevel\n  +WT     MaxRenderThreads\n  +W      Width\n  +X      TestAbortCount, TestAbort\n", stdout);
+         session->GetUnixOptions()->PrintOptions();
+         TerminateSignalHandler(sigthread);
+         delete sigthread;
+@@ -613,6 +655,7 @@
+         }
+         ErrorExit(session);
+     }
++    FRFState("STARTING");
+     if (session->StartRender() != vfeNoError)
+         ErrorExit(session);
+ 
+@@ -624,7 +667,9 @@
+     session->SetEventMask(stBackendStateChanged);  // immediately notify this event
+     while (((flags = session->GetStatus(true, 200)) & stRenderShutdown) == 0)
+     {
++        pov_frontend::FRFAcquireDisplay();
+         ProcessSignal();
++        FRFControl(session);
+         if (gCancelRender)
+         {
+             CancelRender(session);
+@@ -657,23 +702,28 @@
+             && session->Failed() == false)
+             {
+                 PauseWhenDone(session);
+-                if (! gCancelRender)
+-                    session->Resume();
++                if (gCancelRender){CancelRender(session);break;}
++                else session->Resume();
+             }
+         }
+     }
+ 
++    pov_frontend::FRFAcquireDisplay();
+     // pause when done for single or last frame of an animation
+-    if (session->Failed() == false && GetRenderWindow() != nullptr && session->GetBoolOption("Pause_When_Done", false))
++    if (!gCancelRender && session->Failed() == false && GetRenderWindow() != nullptr && session->GetBoolOption("Pause_When_Done", false))
+     {
+         PrintStatusChanged(session, kPausedRendering);
+         PauseWhenDone(session);
+-        gCancelRender = false;
+-    }
+-
+-    if (session->Succeeded() == false)
+-        retval = gCancelRender ? RETURN_USER_ABORT : RETURN_ERROR;
++    }
++
++    if(GetRenderWindow()!=nullptr) GetRenderWindow()->UpdateScreen(true);
++    if (gCancelRender) retval=RETURN_USER_ABORT;
++    else if (session->Succeeded() == false) retval=RETURN_ERROR;
++    FRFState(retval==RETURN_USER_ABORT?"CANCELLED":retval==RETURN_OK?"FINISHED":"ERROR");
++    if(GetRenderWindow()!=nullptr) GetRenderWindow()->Close();
+     session->Shutdown();
++    pov_frontend::FRFPublishDisplay(nullptr);
++    pov_frontend::gDisplay.reset();
+     PrintStatus (session);
+     TerminateSignalHandler(sigthread);
+     delete sigthread;

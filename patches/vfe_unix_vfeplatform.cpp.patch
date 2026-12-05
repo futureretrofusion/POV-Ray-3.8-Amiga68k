@@ -1,0 +1,45 @@
+--- a/vfe/unix/vfeplatform.cpp
++++ b/vfe/unix/vfeplatform.cpp
+@@ -56,6 +56,13 @@
+ // other library header files
+ #include <dirent.h>
+ #include <pthread.h>
++#ifdef read
++#undef read
++#endif
++#ifdef system
++#undef system
++#endif
++#include <chrono>
+ #ifdef HAVE_SYS_TIME_H
+ # include <sys/time.h>
+ #endif
+@@ -232,7 +239,7 @@
+     // in the session.
+     POV_LONG vfeUnixSession::GetTimestamp(void) const
+     {
+-        POV_LONG timestamp = 0;  // in milliseconds
++        POV_LONG timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+ #ifdef HAVE_CLOCK_GETTIME
+         struct timespec ts;
+         if (clock_gettime(CLOCK_REALTIME, &ts) == 0)
+@@ -401,7 +408,9 @@
+             throw POV_EXCEPTION(kParamErr, "Background execution of shellout commands not currently supported");
+ 
+         m_ProcessRunning = true;
+-        int result = std::system(command.c_str());
++        // Shell-outs deliberately unsupported in the initial Amiga port.
++        int result = -1;
++        errno = ENOSYS;
+         m_ProcessRunning = false;
+         if (result == -1)
+         {
+@@ -410,7 +419,7 @@
+         }
+         else
+         {
+-            m_ExitCode = WEXITSTATUS(result);
++            m_ExitCode = result;
+         }
+ #endif
+ 

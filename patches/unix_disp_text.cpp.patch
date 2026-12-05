@@ -1,0 +1,66 @@
+--- a/unix/disp_text.cpp
++++ b/unix/disp_text.cpp
+@@ -60,16 +60,54 @@
+         return true;
+     }
+ 
+-    void UnixTextDisplay::Initialise()
+-    {
+-        // No preview to show; only the shared display buffer (+SM), if requested.
++    int frfPreviewMode=1;
++    extern "C" int frf_rtg_open(int,unsigned,unsigned);
++    extern "C" void frf_rtg_close(void);
++    extern "C" int frf_rtg_events(void);
++    extern "C" void frf_rtg_draw(const unsigned char*,unsigned,unsigned);
++    void UnixTextDisplay::Initialise(){
+         InitialiseSharedBuffer();
++        if(frfPreviewMode && GetWidth() && GetHeight() && (uint64_t)GetWidth()*GetHeight()<=16777216){
++            try { std::lock_guard<std::mutex> l(pixelsMutex); pixels.resize(size_t(GetWidth())*GetHeight()); fprintf(stderr,"FRF RTG: pixel buffer ready %ux%u (initial visible=%d).\n",GetWidth(),GetHeight(),int(m_VisibleOnCreation)); }
++            catch(...) { fprintf(stderr,"FRF: preview buffer allocation failed.\n"); }
++        }
+     }
+-
+-    void UnixTextDisplay::DrawPixel(unsigned int x, unsigned int y, const RGBA8& colour)
+-    {
+-        SharedBufferDrawPixel(x, y, colour);
+-        //fprintf(stderr, "DrawPixel(%d,%d)\n", x, y);
++    void UnixTextDisplay::DrawPixel(unsigned x,unsigned y,const RGBA8& c){
++        SharedBufferDrawPixel(x,y,c);
++        std::lock_guard<std::mutex> l(pixelsMutex);
++        if(!pixels.empty() && x<GetWidth() && y<GetHeight()){pixels[size_t(y)*GetWidth()+x]=c;dirty=true;}
+     }
++    void UnixTextDisplay::DrawPixelBlock(unsigned x1,unsigned y1,unsigned x2,unsigned y2,const RGBA8 *c){
++        if(x2<x1||y2<y1)return;
++        SharedBufferDrawPixelBlock(x1,y1,x2,y2,c);
++        std::lock_guard<std::mutex> l(pixelsMutex);
++        if(pixels.empty())return;
++        for(unsigned y=y1;y<=y2&&y<GetHeight();++y)
++            for(unsigned x=x1;x<=x2&&x<GetWidth();++x)
++                pixels[size_t(y)*GetWidth()+x]=c[size_t(y-y1)*(x2-x1+1)+x-x1];
++        dirty=true;
++    }
++    void UnixTextDisplay::DrawFilledRectangle(unsigned x1,unsigned y1,unsigned x2,unsigned y2,const RGBA8& c){
++        SharedBufferDrawFilledRectangle(x1,y1,x2,y2,c);
++        std::lock_guard<std::mutex> l(pixelsMutex);
++        if(pixels.empty())return;
++        for(unsigned y=y1;y<=y2&&y<GetHeight();++y)
++            for(unsigned x=x1;x<=x2&&x<GetWidth();++x) pixels[size_t(y)*GetWidth()+x]=c;
++        dirty=true;
++    }
++    void UnixTextDisplay::Clear(){
++        SharedBufferClear();
++        std::lock_guard<std::mutex> l(pixelsMutex);
++        for(auto& px:pixels)px=RGBA8{0,0,0,0};
++        dirty=true;
++    }
++    void UnixTextDisplay::Close(){if(opened){frf_rtg_close();opened=false;}}
++    bool UnixTextDisplay::HandleEvents(){if(opened&&!frf_rtg_events())opened=false;return false;}
++    void UnixTextDisplay::UpdateScreen(bool force){
++        std::lock_guard<std::mutex> l(pixelsMutex);
++        if(pixels.empty())return;
++        if(!attempted){attempted=true;opened=frf_rtg_open(frfPreviewMode,GetWidth(),GetHeight())!=0;}
++        if(opened&&(force||dirty||(++updates%5)==0)){frf_rtg_draw(reinterpret_cast<const unsigned char*>(pixels.data()),GetWidth(),GetHeight());dirty=false;}
++    }
++    bool UnixTextDisplay::PauseWhenDoneResumeIsRequested(){HandleEvents();return !opened;}
+ }
+-// end of namespace pov_frontend

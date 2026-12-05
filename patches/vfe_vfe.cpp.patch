@@ -1,0 +1,19 @@
+--- a/vfe/vfe.cpp
++++ b/vfe/vfe.cpp
+@@ -58,6 +58,8 @@
+ // this must be the last file included
+ #include "base/povdebug.h"
+ 
++namespace pov_frontend { void FRFPublishDisplay(std::shared_ptr<Display>); }
++
+ namespace vfe
+ {
+ 
+@@ -1165,6 +1167,7 @@
+             m_Session->AppendStatusMessage (e.what()) ;
+             return state = kFailed;
+           }
++          pov_frontend::FRFPublishDisplay(GetDisplay());
+           CheckSharedDisplayBuffer();
+           try { renderFrontend.StartRender(viewId, options); }
+           catch(pov_base::Exception& e)

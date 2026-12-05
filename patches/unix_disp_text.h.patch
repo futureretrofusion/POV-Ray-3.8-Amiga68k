@@ -1,0 +1,49 @@
+--- a/unix/disp_text.h
++++ b/unix/disp_text.h
+@@ -41,9 +41,13 @@
+ #include "vfe.h"
+ #include "unixoptions.h"
+ #include "disp.h"
++#include <mutex>
++#include <vector>
++#include <cstdint>
+ 
+ namespace pov_frontend
+ {
++    extern int frfPreviewMode;
+     using namespace vfe;
+     using namespace vfePlatform;
+ 
+@@ -55,18 +59,27 @@
+ 
+             UnixTextDisplay(unsigned int w, unsigned int h, vfeSession *session, bool visible) :
+                 UnixDisplay(w, h, session, visible) {};
+-            virtual ~UnixTextDisplay() override {} ;
++            virtual ~UnixTextDisplay() override { Close(); }
+             virtual void Initialise() override;
+-            virtual void Close() override {};
++            virtual void Close() override;
+             virtual void Show() override {};
+             virtual void Hide() override {};
+             virtual bool TakeOver(UnixDisplay *display) override { return false; };
+             virtual void DrawPixel(unsigned int x, unsigned int y, const RGBA8& colour) override;
+-            virtual bool HandleEvents() override { return false; };
+-            virtual void UpdateScreen(bool Force = false) override {};
++            virtual bool HandleEvents() override;
++            virtual void UpdateScreen(bool Force = false) override;
+             virtual void PauseWhenDoneNotifyStart() override {};
+-            virtual bool PauseWhenDoneResumeIsRequested() override { return true; };
++            virtual bool PauseWhenDoneResumeIsRequested() override;
+             virtual void PauseWhenDoneNotifyEnd() override {};
++            virtual void DrawPixelBlock(unsigned int x1,unsigned int y1,unsigned int x2,unsigned int y2,const RGBA8 *c) override;
++            virtual void DrawFilledRectangle(unsigned int x1,unsigned int y1,unsigned int x2,unsigned int y2,const RGBA8& c) override;
++            virtual void Clear() override;
++        private:
++            std::mutex pixelsMutex;
++            std::vector<RGBA8> pixels;
++            bool attempted=false, opened=false, dirty=true;
++            unsigned updates=0;
++
+     };
+ }
+ // end of namespace pov_frontend

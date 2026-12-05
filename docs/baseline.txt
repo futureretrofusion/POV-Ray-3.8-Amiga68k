@@ -1,0 +1,8 @@
+Upstream commit: 60d46b4505fefd0a9e69f26b10b442864c337a60
+Archive SHA256: ea4e8d3b5d07dfe91bda1e06330a0be1991b456e8759a424911328b7be0f3493
+Toolchain: AmigaPorts GCC 16.2 RC27
+176 upstream C++ units plus RTG C backend.
+Observed v0.09 renderer SHA256: afd5569ddc700f6ecfceb5db2ba4f1047bd1ce426ebd6f54d88b6f9e876cd481
+GUI SHA256: bc75dcc3310f5f5fc92233c473ceae9256610f52103300161fa0e5e1f067809f
+Build flags: -m68060 -std=gnu++11 -O2 -pthread (default soft float); GUI/RTG -m68020.
+Initial development object compilation flags were not entirely uniform; clean rebuild not yet verified.
