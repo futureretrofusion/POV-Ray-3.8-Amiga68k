@@ -1,0 +1,5 @@
+FailAt 10
+Stack 1048576
+POVRay.68k bench/blob.ini +Obench/fpu-blob.png >bench/fpu-blob.log
+POVRay.68k bench/crystal.ini +Obench/fpu-crystal.png >bench/fpu-crystal.log
+POVRay.68k bench/benchmark.ini +Obench/fpu-benchmark.png >bench/fpu-benchmark.log

@@ -34,7 +34,7 @@ static char marker[100],scriptname[100],jobbase[100],jobini[128],laststate[40];
 static ULONG serial;
 static BOOL active=FALSE;
 enum {SCENE=1,OPENSCENE,OUTPUT,OPENOUT,INCLUDES,OPENINC,WIDTH,HEIGHT,QUALITY,FORMAT,AA,ALPHA,CONT,THREADS,RENDER,SAVEINI,VIEW,HELP,PRESET,QUIT,ADVANCED,PREVIEW,PAUSEBTN,RESUMEBTN,CANCELBTN};
-static STRPTR formats[]={"PNG","Targa","PPM","BMP","HDR",NULL};
+static STRPTR formats[]={"PNG","Targa","PPM","BMP","HDR","JPEG",NULL};
 static STRPTR qualities[]={"0","1","2","3","4","5","6","7","8","9",NULL};
 static STRPTR presets[]={"Custom","320 x 240","640 x 480","800 x 600","1280 x 720","1920 x 1080",NULL};
 static int format=0,quality=9,preset=0,preview=1;
@@ -204,7 +204,7 @@ static BOOL settings(void){
 }
 static BOOL writeini(const char *path){
  FILE *f=fopen(path,"w");if(!f)return FALSE;
- fprintf(f,"Input_File_Name=\"%s\"\nOutput_File_Name=\"%s\"\nWidth=%ld\nHeight=%ld\nQuality=%d\nOutput_File_Type=%c\nAntialias=%s\nAntialias_Threshold=0.1\nOutput_Alpha=%s\nContinue_Trace=%s\nWork_Threads=%ld\nDisplay=%s\nPause_When_Done=%s\nVerbose=On\n",scene,output,(long)num(WIDTH),(long)num(HEIGHT),quality,"NTPBH"[format],checked(AA)?"On":"Off",checked(ALPHA)?"On":"Off","Off",(long)num(THREADS),preview?"On":"Off",preview?"On":"Off");
+ fprintf(f,"Input_File_Name=\"%s\"\nOutput_File_Name=\"%s\"\nWidth=%ld\nHeight=%ld\nQuality=%d\nOutput_File_Type=%c\nAntialias=%s\nAntialias_Threshold=0.1\nOutput_Alpha=%s\nContinue_Trace=%s\nWork_Threads=%ld\nDisplay=%s\nPause_When_Done=%s\nVerbose=On\n",scene,output,(long)num(WIDTH),(long)num(HEIGHT),quality,"NTPBHJ"[format],checked(AA)?"On":"Off",checked(ALPHA)?"On":"Off","Off",(long)num(THREADS),preview?"On":"Off",preview?"On":"Off");
  if(includes[0])fprintf(f,"Library_Path=\"%s\"\n",includes);
  for(unsigned i=0;i<SETTINGS_N;i++){
   struct Setting *a=&settingsTable[i];
@@ -388,7 +388,7 @@ int main(void){
  case PREVIEW:preview=code;break;case ADVANCED:if(!active)advanced();else say("Settings available after render finishes.");break;case FORMAT:format=code;break;case QUALITY:quality=code;break;
  case PRESET:{static const int widths[]={0,320,640,800,1280,1920},heights[]={0,240,480,600,720,1080};preset=code;if(preset>0&&preset<6){setnum(WIDTH,widths[preset]);setnum(HEIGHT,heights[preset]);}break;}
  case PAUSEBTN:requestcontrol(".pause","Pause requested...");break;case RESUMEBTN:requestcontrol(".resume","Resume requested...");break;case CANCELBTN:requestcontrol(".cancel","Cancel requested...");break;case RENDER:launch();break;case SAVEINI:saveini();break;case VIEW:view();break;
- case HELP:{struct EasyStruct es={sizeof(es),0,"POV-Ray 3.8","Choose scene, output, size and quality.\nRender opens a separate progress console.\nSave INI exports settings. View image uses MultiView.\nSee COMMANDS.txt for all switches.\nPNG, TGA, PPM, BMP and HDR only.\nSettings: all original INI keys; RTG preview in window or screen.\nPause / Resume / Cancel work during rendering.\nRTG: P pause, R resume, C cancel, Esc hides preview.","OK"};EasyRequestArgs(win,&es,NULL,NULL);break;}
+ case HELP:{struct EasyStruct es={sizeof(es),0,"POV-Ray 3.8","Choose scene, output, size and quality.\nRender opens a separate progress console.\nSave INI exports settings. View image uses MultiView.\nSee COMMANDS.txt for all switches.\nPNG, TGA, PPM, BMP, HDR and JPEG output. TIFF input.\nSettings: all original INI keys; RTG preview in window or screen.\nPause / Resume / Cancel work during rendering.\nRTG: P pause, R resume, C cancel, Esc hides preview.","OK"};EasyRequestArgs(win,&es,NULL,NULL);break;}
  }
  }}rc=0;
 end:

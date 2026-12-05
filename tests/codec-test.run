@@ -1,0 +1,5 @@
+FailAt 10
+Stack 1048576
+POVRay.68k +Ibench/jpeg.pov +Obench/jpeg-read.png +W128 +H128 -D -P +FN +WT1
+POVRay.68k +Ibench/tiff.pov +Obench/tiff-read.png +W128 +H128 -D -P +FN +WT1
+POVRay.68k +Ibench/tiff.pov +Obench/jpeg-write.jpg +W128 +H128 -D -P +FJ +WT1

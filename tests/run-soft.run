@@ -1,0 +1,5 @@
+FailAt 10
+Stack 1048576
+POVRay-v0.09.68k bench/blob.ini +Obench/soft-blob.png >bench/soft-blob.log
+POVRay-v0.09.68k bench/crystal.ini +Obench/soft-crystal.png >bench/soft-crystal.log
+POVRay-v0.09.68k bench/benchmark.ini +Obench/soft-benchmark.png >bench/soft-benchmark.log
